@@ -206,3 +206,257 @@ asyncio.run(main())
 
 
 #https://guillaumelathuile.github.io/projet_marelle/
+
+
+/**
+ *******************************************************************************
+ * @file 	main.c
+ * @author 	jjo
+ * @date 	Mar 29, 2024
+ * @brief	Fichier principal de votre projet sur carte Nucléo STM32G431KB
+ *******************************************************************************
+ */
+
+#include "config.h"
+#include "stm32g4_sys.h"
+
+#include "stm32g4_systick.h"
+#include "stm32g4_gpio.h"
+#include "stm32g4_uart.h"
+#include "stm32g4_utils.h"
+#include "stm32g4_timer.h"
+#include "stm32g4_rtc.h"
+
+#include "display.h"
+
+#include <stdio.h>
+#include <stdbool.h>
+
+void useless_function(void);
+
+/**
+  * @brief  Point d'entrée de votre application
+  */
+int main(void)
+{
+	/* Cette ligne doit rester la première de votre main ! */
+	HAL_Init();
+
+	/* Initialisation des périphériques utilisés dans votre programme */
+	BSP_GPIO_enable();
+	BSP_UART_init(UART2_ID, 115200);
+	BSP_RTC_init();
+
+	/* Indique que les printf sont dirigés vers l'UART2 */
+	BSP_SYS_set_std_usart(UART2_ID, UART2_ID, UART2_ID);
+
+	/* Initialisation de la broche de la led verte (carte Nucleo) */
+	BSP_GPIO_pin_config(LED_GREEN_GPIO, LED_GREEN_PIN, GPIO_MODE_OUTPUT_PP, GPIO_NOPULL, GPIO_SPEED_FREQ_HIGH, GPIO_NO_AF);
+
+	/* Initialisation des broches des switchs */
+	BSP_GPIO_pin_config(GPIOA, GPIO_PIN_11, GPIO_MODE_INPUT, GPIO_PULLUP, GPIO_SPEED_FREQ_HIGH, GPIO_NO_AF);
+	BSP_GPIO_pin_config(GPIOB, GPIO_PIN_5, GPIO_MODE_INPUT, GPIO_PULLUP, GPIO_SPEED_FREQ_HIGH, GPIO_NO_AF);
+	BSP_GPIO_pin_config(GPIOB, GPIO_PIN_4, GPIO_MODE_INPUT, GPIO_PULLUP, GPIO_SPEED_FREQ_HIGH, GPIO_NO_AF);
+
+	/* Initialisation de l'afficheur 7 segments */
+	display_init();
+
+	bool sw0;
+	bool sw1;
+	bool sw2;
+
+	uint8_t value;
+	uint8_t previous_value = 0xFF;	// valeur impossible : force la mise à l'heure au démarrage
+
+	RTC_TimeTypeDef time = {0};
+	RTC_DateTypeDef date = {0};
+
+	BSP_TIMER_run_us(TIMER2_ID, 1000, false);
+	BSP_TIMER_enable_PWM(TIMER2_ID, TIM_CHANNEL_2, 100, true, false);
+
+	/* Tâche de fond, boucle infinie */
+	while (1)
+	{
+		sw2 = !HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_11);
+		sw1 = !HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_5);
+		sw0 = !HAL_GPIO_ReadPin(GPIOB, GPIO_PIN_4);
+
+		value = sw0 | (sw1 << 1) | (sw2 << 2);
+
+		/* À chaque modification des switchs : on fixe les secondes de la RTC */
+		if (value != previous_value)
+		{
+			previous_value = value;
+			time.Hours = 0;
+			time.Minutes = 0;
+			time.Seconds = value;
+			BSP_RTC_set_time(&time);
+		}
+
+		/* Lecture en boucle de l'heure et affichage des secondes (unités) */
+		BSP_RTC_get_time_and_date(&time, &date);
+		display_digit(time.Seconds % 10);
+	}
+}	// Fin du main
+
+
+volatile uint32_t e;	//variable accessible depuis l'onglet expressions
+
+//cette fonction ne sert à rien d'autre qu'à montrer le rôle des opérateurs en C et s'entrainer à utiliser le débogueur
+void useless_function(void)
+{
+	volatile uint8_t a = 0xCA;
+	volatile bool b;
+	volatile uint32_t d;
+	volatile uint8_t c;
+
+	b = 0b10101010 || 0b11110000;
+	b = 0b10101010 && 0b11110000;
+	b = !42;
+	b = !0;
+
+	c = 0b10101010 & 0b11110000;
+	c = 0b10101010 ^ 0b11110000;
+	c = 0b10101010 | 0b11110000;
+	c = ~0b00001111;
+	c ^= c;
+
+	d = (0xFE << 16);
+	d |= ((uint32_t)(a))<<24;
+	d |= a;
+	d += 0xDE << 8;
+
+	e = 2976579765;
+}
+
+
+
+
+
+
+
+
+
+
+
+/**
+ *******************************************************************************
+ * @file	display.c
+ * @author	jjousse
+ * @date	Oct 20, 2026
+ * @brief	Pilotage de l'afficheur 7 segments
+ *******************************************************************************
+ */
+
+/* Includes ------------------------------------------------------------------*/
+#include "display.h"
+#include "config.h"
+#include "stm32g4_gpio.h"
+#include "stm32g4_timer.h"
+#include <stdbool.h>
+
+/* Private defines -----------------------------------------------------------*/
+#define NB_SEGMENTS 8
+#define ANODE_COMMUNE 1		// 1 = anode commune (segment allumé à 0), 0 = cathode commune
+
+/* Private types -------------------------------------------------------------*/
+typedef struct
+{
+	GPIO_TypeDef * gpio;
+	uint16_t pin;
+} segment_t;
+
+/* Private constants ---------------------------------------------------------*/
+// Mapping segment -> broche : index = bit du motif (0 = a, 1 = b, ..., 6 = g, 7 = dp)
+static const segment_t segments[NB_SEGMENTS] = {
+	{GPIOA, GPIO_PIN_0},	// a
+	{GPIOA, GPIO_PIN_1},	// b
+	{GPIOA, GPIO_PIN_2},	// c
+	{GPIOA, GPIO_PIN_4},	// d
+	{GPIOA, GPIO_PIN_5},	// e
+	{GPIOA, GPIO_PIN_6},	// f
+	{GPIOA, GPIO_PIN_7},	// g
+	{GPIOB, GPIO_PIN_0}		// dp
+};
+
+// Mapping chiffre -> motif : index = chiffre, valeur = segments à allumer (bit 7 = dp)
+static const uint8_t digit_patterns[10] = {
+	0b00111111,	// 0
+	0b00000110,	// 1
+	0b01011011,	// 2
+	0b01001111,	// 3
+	0b01100110,	// 4
+	0b01101101,	// 5
+	0b01111101,	// 6
+	0b00000111,	// 7
+	0b01111111,	// 8
+	0b01101111	// 9
+};
+
+/* Private functions declarations --------------------------------------------*/
+static void display_pattern(uint8_t pattern);
+static uint8_t count_set_bits(uint8_t pattern);
+static void set_PWM(uint8_t pattern);
+
+/* Private functions definitions ---------------------------------------------*/
+
+static void display_pattern(uint8_t pattern)
+{
+	for (uint8_t i = 0; i < NB_SEGMENTS; i++)
+	{
+		bool on = (pattern >> i) & 1;
+#if ANODE_COMMUNE
+		HAL_GPIO_WritePin(segments[i].gpio, segments[i].pin, on ? GPIO_PIN_RESET : GPIO_PIN_SET);
+#else
+		HAL_GPIO_WritePin(segments[i].gpio, segments[i].pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+#endif
+	}
+}
+
+// Compte le nombre de bits à 1 dans pattern
+static uint8_t count_set_bits(uint8_t pattern)
+{
+	uint8_t count = 0;
+	for (uint8_t i = 0; i < 8; i++)
+	{
+		if ((pattern >> i) & 1)
+		{
+			count++;
+		}
+	}
+	return count;
+}
+
+// Ajuste le rapport cyclique : N segments allumés -> N/8 de PWM
+static void set_PWM(uint8_t pattern)
+{
+	uint8_t nb = count_set_bits(pattern);
+	uint16_t duty = (nb * 100) / NB_SEGMENTS;	// en %, à adapter si duty n'est pas en %
+	BSP_TIMER_set_duty(TIMER2_ID, TIM_CHANNEL_2, duty);
+}
+
+/* Public functions definitions ----------------------------------------------*/
+
+void display_init(void)
+{
+	for (uint8_t i = 0; i < NB_SEGMENTS; i++)
+	{
+		BSP_GPIO_pin_config(segments[i].gpio, segments[i].pin, GPIO_MODE_OUTPUT_PP,
+							GPIO_NOPULL, GPIO_SPEED_FREQ_HIGH, GPIO_NO_AF);
+	}
+}
+
+void display_digit(uint8_t value)
+{
+	uint8_t pattern = 0;	// valeur invalide : afficheur éteint
+	if (value < 10)
+	{
+		pattern = digit_patterns[value];
+	}
+
+	volatile uint8_t nb_set_bits = count_set_bits(pattern);	// à observer dans le débogueur
+	(void)nb_set_bits;
+
+	set_PWM(pattern);
+	display_pattern(pattern);
+}
