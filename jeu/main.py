@@ -1,7 +1,5 @@
-import asyncio
 import pygame
 from structure_marelle import Marelle
-
 
 def dessiner_pion(screen, image, index_point):
     x, y = points[index_point]
@@ -25,6 +23,7 @@ def placer_pion(case_arr, case_dep=None):
             coup_joue = case_arr
     else:
         if marelle.check_possible(case_dep, case_arr, joueur):
+            print(case_dep, case_arr, marelle.adj[case_dep])
             marelle.pions[case_dep] = 0
             marelle.pions[case_arr] = joueur
             marelle.tour += 1
@@ -32,29 +31,19 @@ def placer_pion(case_arr, case_dep=None):
     return coup_joue
 
 
-# SysFont ne marche pas sur le web : on utilise la police par défaut de pygame,
-# créée une seule fois par taille (et non à chaque appel).
-_polices = {}
-
-def get_police(taille, gras):
-    cle = (taille, gras)
-    if cle not in _polices:
-        f = pygame.font.Font(None, taille)
-        f.set_bold(gras)
-        _polices[cle] = f
-    return _polices[cle]
 
 
-def afficher_texte_style(screen, texte, x, y, taille=36,
+
+def afficher_texte_style(screen, texte, x, y, taille=28,
                          couleur=(245, 245, 245),
                          ombre=(0, 0, 0),
-                         police=None,   # ignoré : gardé pour ne pas casser les appels existants
+                         police="georgia",
                          gras=True,
                          centre=False,
                          largeur_max=500,
                          espacement=8):
 
-    font = get_police(taille, gras)
+    font = pygame.font.SysFont(police, taille, bold=gras)
 
     # Découpage du texte en mots
     mots = texte.split(" ")
@@ -62,13 +51,17 @@ def afficher_texte_style(screen, texte, x, y, taille=36,
     ligne_actuelle = ""
 
     for mot in mots:
+
         test = ligne_actuelle + " " + mot if ligne_actuelle else mot
+
         # Vérifie si la ligne dépasse la largeur maximale
         if font.size(test)[0] <= largeur_max:
             ligne_actuelle = test
+
         else:
             if ligne_actuelle:
                 lignes.append(ligne_actuelle)
+
             ligne_actuelle = mot
 
     if ligne_actuelle:
@@ -78,38 +71,53 @@ def afficher_texte_style(screen, texte, x, y, taille=36,
     hauteur_ligne = font.get_height() + espacement
 
     for i, ligne in enumerate(lignes):
+
         texte_ombre = font.render(ligne, True, ombre)
         texte_surface = font.render(ligne, True, couleur)
 
         rect = texte_surface.get_rect()
+
         if centre:
             rect.center = (x, y + i * hauteur_ligne)
         else:
             rect.topleft = (x, y + i * hauteur_ligne)
 
-        screen.blit(texte_ombre, (rect.x + 2, rect.y + 3))  # ombre portée
-        screen.blit(texte_surface, rect)                    # texte principal
+        # Ombre portée
+        screen.blit(texte_ombre, (rect.x + 2, rect.y + 3))
+
+        # Texte principal
+        screen.blit(texte_surface, rect)
 
     return len(lignes) * hauteur_ligne
 
 
+
 pygame.init()
-WIDTH, HEIGHT = 800, 800
+WIDTH, HEIGHT = 1400, 800
+ROWS = 6
+MARGIN = 24
+GAP = 7
+GRID_TOP = 155
 
 BG = (0, 0, 0)
 
+WHITE = (245, 245, 245)
+GREY = (58, 58, 60)
+BORDER = (70, 70, 72)
+GREEN = (83, 141, 78)
+YELLOW = (181, 159, 59)
+
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-# Chemins relatifs : les images doivent être dans le même dossier que main.py (jeu/)
-fond = pygame.image.load("marelle_jungle.png").convert()
-pion_j1 = pygame.image.load("pion_blanc.png").convert_alpha()
-pion_j2 = pygame.image.load("pion_noir.png").convert_alpha()
+fond = pygame.image.load(r"C:\Users\Lucas\Documents\ESEO\Algo et struct\Algo_et_struct_Projet_marelle\marelle_jungle.png").convert()
+pion_j1 = pygame.image.load(r"C:\Users\Lucas\Documents\ESEO\Algo et struct\Algo_et_struct_Projet_marelle\pion_blanc.png").convert()
+pion_j2 = pygame.image.load(r"C:\Users\Lucas\Documents\ESEO\Algo et struct\Algo_et_struct_Projet_marelle\pion_noir.png").convert()
 
 pygame.display.set_caption("Marelle")
 clock = pygame.time.Clock()
 
-TITLE_FONT = pygame.font.Font(None, 54)
-INFO_FONT = pygame.font.Font(None, 28)
-SMALL_FONT = pygame.font.Font(None, 22)
+TITLE_FONT = pygame.font.SysFont("arial", 44, bold=True)
+INFO_FONT = pygame.font.SysFont("arial", 22)
+SMALL_FONT = pygame.font.SysFont("arial", 18)
 
 C = 400
 tolerance = 20
@@ -120,8 +128,6 @@ for r in (330, 220, 110):  # carré extérieur, milieu, intérieur
         points.append((C + dx*r, C + dy*r))
 
 marelle = Marelle()
-if not hasattr(marelle, "tour"):   # au cas où structure_marelle.py n'a pas cet attribut
-    marelle.tour = 0
 
 pion_selected = False
 pion_selected_val = None
@@ -131,31 +137,76 @@ alligne = False
 win = False
 texte = f"Supprimez un pion de votre adversaire, tour du joueur {joueur_du_tour()}"
 
+running = True
+while running:
 
-async def main():
-    running = True
-    while running:
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
-            if event.type == pygame.MOUSEBUTTONDOWN:
-                x, y = event.pos
-                for i, (px, py) in enumerate(points):
-                    if px - tolerance <= x <= px + tolerance and py - tolerance <= y <= py + tolerance:
-                        marelle.pions[i] = 1
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            x, y = event.pos
+            i = 0
+            
+            for r in (330, 220, 110):  # carré extérieur, milieu, intérieur
+                for dx, dy in [(-1,-1),(0,-1),(1,-1),(1,0),(1,1),(0,1),(-1,1),(-1,0)]:
+                    px = C + dx*r
+                    py =  C + dy*r
 
-        screen.fill(BG)
-        screen.blit(fond, (0, 0))
-        for i in marelle.nombre_liste_pions(1)[1]:
-            dessiner_pion(screen, pion_j1, i)
-        for i in marelle.nombre_liste_pions(2)[1]:
-            dessiner_pion(screen, pion_j2, i)
+                    if px -tolerance <= x <= px + tolerance and py -tolerance <= y <= py + tolerance and not win:
+                        temp = None
+                        if alligne:
+                            texte = f"Supprimez un pion de votre adversaire, tour du joueur {joueur_du_tour()}"
+                            if marelle.pions[i] == joueur_oppose(joueur_qui_alligne):
+                                marelle.pions[i] = 0
+                                alligne = False
 
-        pygame.display.flip()
-        clock.tick(60)
-        await asyncio.sleep(0)  # obligatoire pour pygbag
+                        elif marelle.tour < 18:
+                            temp = placer_pion(i)
+                            if temp is not None:
+                                last_move = temp
+                            texte = f"Début de partie, placez tous vos pions sur la grille, tour du joueur {joueur_du_tour()}"
+                        else:
+                            if pion_selected:
+                                texte = f"Choisissez l'endroit de dépose, tour du joueur {joueur_du_tour()}"                                
+                                temp = placer_pion(i, pion_selected_val)
+                                if temp is not None:
+                                    last_move = temp
+                                pion_selected = False
+                            else:
+                                texte = f"Sélectionnez un pion à bouger,  tour du joueur {joueur_du_tour()}"
+                                if marelle.pions[i] == joueur_du_tour():
+                                    pion_selected = True
+                                    pion_selected_val = i
 
-    pygame.quit()
+                        if temp is not None:                            
+                            if marelle.check_alligne(last_move)[0]:
+                                alligne = True
+                                joueur_qui_alligne = marelle.check_alligne(last_move)[1]                            
+                    i += 1
 
 
-asyncio.run(main())
+    clock.tick(30)
+    screen.fill(BG)
+
+    if alligne:
+        texte = f"Supprimez un pion de votre adversaire, tour du joueur {joueur_du_tour()}"
+    elif marelle.tour < 18:
+        texte = f"Début de partie, placez tous vos pions sur la grille, tour du joueur {joueur_du_tour()}"
+    else:
+        if pion_selected:
+            texte = f"Choisissez l'endroit de dépose, tour du joueur {joueur_du_tour()}"
+        else:
+            texte = f"Sélectionnez un pion à bouger,  tour du joueur {joueur_du_tour()}"
+    screen.blit(fond, (0, 0))
+    afficher_texte_style(screen, texte, 820, 390)
+    for i in marelle.nombre_liste_pions(1)[1]:
+        dessiner_pion(screen, pion_j1, i)
+    for i in marelle.nombre_liste_pions(2)[1]:
+        dessiner_pion(screen, pion_j2, i)
+
+    win, winner = marelle.check_win()
+    if win:
+        texte = f"Félicitation, le joueur {joueur_du_tour()} a gagné"
+    pygame.display.flip()
+
+pygame.quit()
