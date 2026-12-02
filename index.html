@@ -4,71 +4,132 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Jeu de la marelle – Projet Python</title>
+  <meta name="description" content="Jeu de la marelle (jeu du moulin) programmé en Python et pygame, jouable dans le navigateur.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,700;0,9..144,900;1,9..144,700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <h1>Jeu de la marelle</h1>
-    <p>Projet scolaire en Python et pygame</p>
-    <a class="bouton" href="#jouer">Aller au jeu</a>
+  <canvas id="neige" aria-hidden="true"></canvas>
+  <div class="guirlande" id="guirlande" aria-hidden="true"></div>
+
+  <nav class="menu" aria-label="Navigation">
+    <a href="#projet">Projet</a>
+    <a href="#equipe">Équipe</a>
+    <a href="#regles">Règles</a>
+    <a href="#technique">Technique</a>
+    <a href="#jouer" class="menu-jouer">Jouer</a>
+  </nav>
+
+  <header class="hero">
+    <div class="hero-texte">
+      <p class="surtitre">Édition de Noël · Projet scolaire</p>
+      <h1>Jeu de la <em>marelle</em></h1>
+      <p class="sous-titre">Le jeu du moulin, programmé en Python et pygame, jouable directement dans votre navigateur.</p>
+      <div class="hero-actions">
+        <a class="bouton" href="#jouer">Aller au jeu</a>
+        <a class="bouton bouton-fantome" href="#regles">Voir les règles</a>
+      </div>
+    </div>
+
+    <svg class="hero-plateau" viewBox="0 0 300 300" aria-hidden="true">
+      <g fill="none" stroke="#f2c14e" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="20" y="20" width="260" height="260"/>
+        <rect x="60" y="60" width="180" height="180"/>
+        <rect x="100" y="100" width="100" height="100"/>
+        <path d="M150 20V100M150 200V280M20 150H100M200 150H280"/>
+      </g>
+      <g fill="#f2c14e">
+        <circle cx="20" cy="20" r="4"/><circle cx="150" cy="20" r="4"/><circle cx="280" cy="20" r="4"/>
+        <circle cx="280" cy="150" r="4"/><circle cx="280" cy="280" r="4"/><circle cx="150" cy="280" r="4"/>
+        <circle cx="20" cy="280" r="4"/><circle cx="20" cy="150" r="4"/>
+        <circle cx="60" cy="60" r="4"/><circle cx="150" cy="60" r="4"/><circle cx="240" cy="60" r="4"/>
+        <circle cx="240" cy="150" r="4"/><circle cx="240" cy="240" r="4"/><circle cx="150" cy="240" r="4"/>
+        <circle cx="60" cy="240" r="4"/><circle cx="60" cy="150" r="4"/>
+        <circle cx="100" cy="100" r="4"/><circle cx="150" cy="100" r="4"/><circle cx="200" cy="100" r="4"/>
+        <circle cx="200" cy="150" r="4"/><circle cx="200" cy="200" r="4"/><circle cx="150" cy="200" r="4"/>
+        <circle cx="100" cy="200" r="4"/><circle cx="100" cy="150" r="4"/>
+      </g>
+      <g stroke-width="3">
+        <circle cx="150" cy="20" r="13" fill="#f4f7fb" stroke="#0b1626"/>
+        <circle cx="150" cy="60" r="13" fill="#f4f7fb" stroke="#0b1626"/>
+        <circle cx="150" cy="100" r="13" fill="#f4f7fb" stroke="#0b1626"/>
+        <circle cx="20" cy="150" r="13" fill="#f4f7fb" stroke="#0b1626"/>
+        <circle cx="240" cy="150" r="13" fill="#1a1a1f" stroke="#f4f7fb"/>
+        <circle cx="280" cy="280" r="13" fill="#1a1a1f" stroke="#f4f7fb"/>
+        <circle cx="100" cy="200" r="13" fill="#1a1a1f" stroke="#f4f7fb"/>
+        <circle cx="60" cy="60" r="13" fill="#1a1a1f" stroke="#f4f7fb"/>
+      </g>
+    </svg>
   </header>
 
   <main>
-    <section id="projet">
-      <h2>Le projet</h2>
+    <section id="projet" class="bloc">
+      <h2><span class="etiquette">01</span> Le projet</h2>
       <p>La marelle (ou jeu du moulin) est un jeu de stratégie à deux joueurs sur un plateau de 24 cases.
          Nous l'avons programmée en Python : la logique du jeu est une classe indépendante de l'affichage,
          et l'interface est réalisée avec pygame.</p>
-    </section>
-
-    <section id="equipe">
-      <h2>L'équipe</h2>
-      <ul>
-        <li>Guillaume LATHUILE </li>
-        <li>Lucas GAUVRIT</li>
-        <li>Dylan MACAUD </li>
+      <ul class="chiffres">
+        <li><strong>24</strong><span>cases</span></li>
+        <li><strong>9</strong><span>pions par joueur</span></li>
+        <li><strong>16</strong><span>moulins possibles</span></li>
       </ul>
     </section>
 
-    <section id="regles">
-      <h2>Les règles</h2>
-      <ol>
-        <li><strong>Pose :</strong> chaque joueur place à tour de rôle ses 9 pions sur une case libre.</li>
-        <li><strong>Déplacement :</strong> ensuite, on déplace un pion vers une case voisine libre le long des lignes.</li>
-        <li><strong>Moulin :</strong> aligner 3 pions permet de retirer un pion adverse. Un pion déjà en moulin est protégé, sauf si tous les pions adverses sont en moulin.</li>
-        <li><strong>Saut :</strong> avec seulement 3 pions, on peut sauter sur n'importe quelle case libre.</li>
-        <li><strong>Victoire :</strong> l'adversaire n'a plus que 2 pions, ou ne peut plus bouger.</li>
+    <section id="equipe" class="bloc">
+      <h2><span class="etiquette">02</span> L'équipe</h2>
+      <ul class="equipe">
+        <li><span class="avatar">GL</span><strong>Guillaume LATHUILE</strong></li>
+        <li><span class="avatar">LG</span><strong>Lucas GAUVRIT</strong></li>
+        <li><span class="avatar">DM</span><strong>Dylan MACAUD</strong></li>
+      </ul>
+    </section>
+
+    <section id="regles" class="bloc">
+      <h2><span class="etiquette">03</span> Les règles</h2>
+      <ol class="regles">
+        <li><strong>Pose</strong><span>Chaque joueur place à tour de rôle ses 9 pions sur une case libre.</span></li>
+        <li><strong>Déplacement</strong><span>Ensuite, on déplace un pion vers une case voisine libre le long des lignes.</span></li>
+        <li><strong>Moulin</strong><span>Aligner 3 pions permet de retirer un pion adverse. Un pion déjà en moulin est protégé, sauf si tous les pions adverses sont en moulin.</span></li>
+        <li><strong>Saut</strong><span>Avec seulement 3 pions, on peut sauter sur n'importe quelle case libre.</span></li>
+        <li><strong>Victoire</strong><span>L'adversaire n'a plus que 2 pions, ou ne peut plus bouger.</span></li>
       </ol>
     </section>
 
-    <section id="technique">
-      <h2>Aspects techniques</h2>
-      <ul>
+    <section id="technique" class="bloc">
+      <h2><span class="etiquette">04</span> Aspects techniques</h2>
+      <ul class="technique">
         <li>Logique du jeu : <code>structure_marelle.py</code> (classe <code>Marelle</code>)</li>
-        <li>Déplacement utilisant un graphe et une liste  </li>
+        <li>Déplacement utilisant un graphe et une liste</li>
         <li>Interface : pygame, exportée pour le navigateur avec pygbag (WebAssembly)</li>
-        <li>Plateaux : plusieurs plateaux de jeux à thèmes disponibles</li>
+        <li>Plateaux : plusieurs plateaux de jeu à thèmes disponibles</li>
         <li>Hébergement : GitHub Pages</li>
       </ul>
-      <p><a href="https://github.com/">Code source sur GitHub</a></p>
+      <p><a class="lien" href="https://github.com/guillaumelathuile/projet_marelle">Voir le code source sur GitHub →</a></p>
     </section>
 
-    <section id="jouer" class="jouer">
-      <h2>Jouer</h2>
-      <p>Le jeu se lance dans une fenêtre. Le premier chargement peut prendre quelques secondes.</p>
-      <button id="btn-jouer" class="bouton">Jouer</button>
+    <section id="jouer" class="bloc jouer">
+      <h2>À vous de jouer</h2>
+      <p>Le jeu se lance dans une fenêtre. Le premier chargement peut prendre quelques secondes, et il faut cliquer une fois dans la fenêtre pour démarrer.</p>
+      <button id="btn-jouer" class="bouton bouton-grand">Jouer</button>
     </section>
   </main>
+
+  <footer>
+    <p>Projet de Guillaume Lathuile, Lucas Gauvrit et Dylan Macaud · Joyeuses fêtes !</p>
+  </footer>
 
   <dialog id="fenetre-jeu" aria-label="Jeu de la marelle">
     <div class="barre">
       <a href="jeu/build/web/index.html" target="_blank" rel="noopener">Ouvrir dans un nouvel onglet</a>
-      <button id="btn-fermer" class="bouton">Fermer</button>
+      <button id="btn-fermer" class="bouton bouton-petit">Fermer</button>
     </div>
     <iframe id="cadre-jeu" title="Jeu de la marelle" allow="autoplay; fullscreen"></iframe>
   </dialog>
 
   <script>
+    // --- Fenêtre de jeu ---
     const dialogue = document.getElementById("fenetre-jeu");
     const cadre = document.getElementById("cadre-jeu");
 
@@ -76,13 +137,58 @@
       cadre.src = "jeu/build/web/index.html"; // chargé seulement à l'ouverture
       dialogue.showModal();
     });
-
     function fermer() {
       dialogue.close();
       cadre.src = "about:blank"; // arrête le jeu
     }
     document.getElementById("btn-fermer").addEventListener("click", fermer);
     dialogue.addEventListener("cancel", () => { cadre.src = "about:blank"; }); // touche Échap
+
+    // --- Guirlande lumineuse ---
+    const guirlande = document.getElementById("guirlande");
+    const nb = Math.ceil(window.innerWidth / 46);
+    for (let i = 0; i < nb; i++) {
+      const b = document.createElement("span");
+      b.style.setProperty("--d", (i * 0.37 % 2.4) + "s");
+      b.className = "c" + (i % 4);
+      guirlande.appendChild(b);
+    }
+
+    // --- Neige (désactivée si l'utilisateur préfère moins d'animations) ---
+    const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const toile = document.getElementById("neige");
+    if (!reduit) {
+      const ctx = toile.getContext("2d");
+      let flocons = [];
+      function redim() {
+        toile.width = window.innerWidth;
+        toile.height = window.innerHeight;
+        flocons = Array.from({ length: Math.min(110, Math.floor(toile.width / 12)) }, () => ({
+          x: Math.random() * toile.width,
+          y: Math.random() * toile.height,
+          r: Math.random() * 2.6 + 0.8,
+          v: Math.random() * 0.8 + 0.3,
+          d: Math.random() * Math.PI * 2
+        }));
+      }
+      function boucle() {
+        ctx.clearRect(0, 0, toile.width, toile.height);
+        ctx.fillStyle = "rgba(255,255,255,0.8)";
+        for (const f of flocons) {
+          f.y += f.v;
+          f.d += 0.01;
+          f.x += Math.sin(f.d) * 0.4;
+          if (f.y > toile.height + 5) { f.y = -5; f.x = Math.random() * toile.width; }
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        requestAnimationFrame(boucle);
+      }
+      window.addEventListener("resize", redim);
+      redim();
+      boucle();
+    }
   </script>
 </body>
 </html>
