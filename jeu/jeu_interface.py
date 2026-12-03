@@ -207,3 +207,110 @@ asyncio.run(main())
 
 #https://guillaumelathuile.github.io/projet_marelle/
 
+#include "config.h"
+#include "stm32g4_sys.h"
+#include "stm32g4_systick.h"
+#include "stm32g4_gpio.h"
+#include "stm32g4_uart.h"
+#include "stm32g4_utils.h"
+#include "hcsr04.h"
+
+#include <stdio.h>
+
+int main(void)
+{
+	HAL_Init();
+
+	BSP_GPIO_enable();
+	BSP_UART_init(UART2_ID, 115200);
+	BSP_SYS_set_std_usart(UART2_ID, UART2_ID, UART2_ID);
+
+	hcsr04_init();
+
+	while (1)
+	{
+		printf("Distance : %lu mm\r\n", hcsr04_get_distance());
+		HAL_Delay(200);
+	}
+}
+
+
+
+
+
+
+#include "hcsr04.h"
+#include "config.h"
+#include "stm32g4_systick.h"
+#include "stm32g4_gpio.h"
+#include "stm32g4_timer.h"
+#include "stm32g4_extit.h"
+
+#define SOUND_SPEED 340
+
+static volatile uint32_t pulse_start_timestamp;
+static volatile uint32_t pulse_end_timestamp;
+static volatile uint32_t distance;
+
+static void US_echo_rising_edge(uint8_t pin_number);
+static void US_echo_falling_edge(uint8_t pin_number);
+
+void hcsr04_init(void)
+{
+	/* PWM TRIG : période 150 ms, impulsion réduite à ~10 µs via CCR1 */
+	BSP_TIMER_run_us(TIMER1_ID, 150000, false);
+	BSP_TIMER_enable_PWM(TIMER1_ID, TIM_CHANNEL_1, 1, false, false);
+	uint32_t* p_tim1_ccr1 = (uint32_t*) 0x40012c34;
+	*p_tim1_ccr1 = 0x4;
+
+	/* ECHO : interruption sur front montant */
+	BSP_GPIO_pin_config(GPIOB, GPIO_PIN_4, GPIO_MODE_IT_RISING, GPIO_PULLDOWN, GPIO_SPEED_FREQ_HIGH, GPIO_NO_AF);
+	BSP_EXTIT_set_callback(&US_echo_rising_edge, BSP_EXTIT_gpiopin_to_pin_number(GPIO_PIN_4), true);
+}
+
+uint32_t hcsr04_get_distance(void)
+{
+	return distance;
+}
+
+static void US_echo_rising_edge(uint8_t pin_number)
+{
+	pulse_start_timestamp = BSP_systick_get_time_us();
+	BSP_GPIO_pin_config(GPIOB, GPIO_PIN_4, GPIO_MODE_IT_FALLING, GPIO_PULLDOWN, GPIO_SPEED_FREQ_HIGH, GPIO_NO_AF);
+	BSP_EXTIT_set_callback(&US_echo_falling_edge, BSP_EXTIT_gpiopin_to_pin_number(GPIO_PIN_4), true);
+}
+
+static void US_echo_falling_edge(uint8_t pin_number)
+{
+	pulse_end_timestamp = BSP_systick_get_time_us();
+	distance = (pulse_end_timestamp - pulse_start_timestamp) * SOUND_SPEED / 2000;
+	BSP_GPIO_pin_config(GPIOB, GPIO_PIN_4, GPIO_MODE_IT_RISING, GPIO_PULLDOWN, GPIO_SPEED_FREQ_HIGH, GPIO_NO_AF);
+	BSP_EXTIT_set_callback(&US_echo_rising_edge, BSP_EXTIT_gpiopin_to_pin_number(GPIO_PIN_4), true);
+}
+
+
+
+
+
+
+
+
+#ifndef HCSR04_H_
+#define HCSR04_H_
+
+#include <stdint.h>
+
+/**
+ * @brief Initialise le télémètre : PWM sur TRIG (PA8) et interruptions sur ECHO (PB4)
+ */
+void hcsr04_init(void);
+
+/**
+ * @brief Retourne la dernière distance mesurée
+ * @return distance en mm
+ */
+uint32_t hcsr04_get_distance(void);
+
+#endif /* HCSR04_H_ */
+
+
