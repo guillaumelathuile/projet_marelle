@@ -58,6 +58,48 @@ def placer_pion(case_arr, case_dep=None):
 
 
 # ---------------------------------------------------------------------------
+# IA : tirage au hasard parmi les coups valides uniquement
+# ---------------------------------------------------------------------------
+def est_tour_ia():
+    return mode == MODE_IA and not win and joueur_actif() == JOUEUR_IA
+
+def placer_pion_ia():
+    cases_libres = [c for c in range(24) if marelle.check_possible_init(c)]
+    return placer_pion(random.choice(cases_libres))
+
+def jouer_ia():
+    joueur = joueur_du_tour()
+    coups = [(dep, arr)
+             for dep in marelle.nombre_liste_pions(joueur)[1]
+             for arr in range(24)
+             if marelle.check_possible(dep, arr, joueur)]
+    if not coups:
+        marelle.tour += 1      # aucun coup possible : on passe son tour
+        return None
+    case_dep, case_arr = random.choice(coups)
+    return placer_pion(case_arr, case_dep)
+
+def retirer_pion_ia():
+    cibles = marelle.nombre_liste_pions(joueur_oppose(joueur_qui_alligne))[1]
+    if cibles:
+        marelle.pions[random.choice(cibles)] = 0
+
+def tour_ia():
+    """Une action de l'IA : retrait, pose ou déplacement."""
+    global alligne, last_move, joueur_qui_alligne, dernier_coup_ia
+    if alligne:
+        retirer_pion_ia()
+        alligne = False
+        return
+    temp = placer_pion_ia() if marelle.tour < 18 else jouer_ia()
+    if temp is not None:
+        last_move = dernier_coup_ia = temp
+        if marelle.check_alligne(last_move)[0]:
+            alligne = True
+            joueur_qui_alligne = marelle.check_alligne(last_move)[1]
+
+
+# ---------------------------------------------------------------------------
 # Textes
 # ---------------------------------------------------------------------------
 # Police par défaut de pygame (comme sur le web), créée une seule fois par taille (et non à chaque appel).
@@ -220,6 +262,12 @@ def joueur_actif():
 
 def infos_message():
     """Renvoie (phase, titre, consigne, couleur d'accent)."""
+    if win and mode == MODE_IA and winner == JOUEUR_IA:
+        return ("DÉFAITE", "L'IA gagne !", "La jungle t'attend pour la revanche.", OR)
+    if est_tour_ia():
+        consigne = "Elle retire un de vos pions..." if alligne else "L'IA réfléchit..."
+        return ("MOULIN !" if alligne else "TOUR DE L'IA", "L'IA joue",
+                consigne, ROUGE if alligne else FEUILLE)
     if win:
         return ("VICTOIRE", f"Joueur {winner} gagne !",
                 "Félicitations, tu règnes sur la jungle.", OR)
@@ -260,6 +308,9 @@ def dessiner_message(screen):
     afficher_texte_style(screen, consigne, CENTRE_X, rect.top + 140, taille=36,
                          couleur=ENCRE, ombre=None, centre=True, largeur_max=460)
 
+    if win:
+        dessiner_bouton(screen, BTN_NOUVELLE, "Nouvelle partie", 34)
+
 
 def dessiner_carte_joueur(screen, joueur, y):
     rect = pygame.Rect(CENTRE_X - 260, y, 520, 150)
@@ -276,6 +327,8 @@ def dessiner_carte_joueur(screen, joueur, y):
     screen.blit(image, image.get_rect(center=(rect.left + 75, rect.centery)))
 
     nom = "Joueur 1 · Blancs" if joueur == 1 else "Joueur 2 · Noirs"
+    if mode == MODE_IA and joueur == JOUEUR_IA:
+        nom = "IA · Noirs"
     afficher_texte_style(screen, nom, rect.left + 140, y + 20, taille=42,
                          couleur=OR if actif or gagnant else CREME, gras=True)
 
@@ -306,6 +359,8 @@ def dessiner_reperes(screen):
         return
     temps = pygame.time.get_ticks()
     pulsation = int((math.sin(temps / 200) + 1) * 2)
+    if dernier_coup_ia is not None and marelle.pions[dernier_coup_ia] == JOUEUR_IA:
+        pygame.draw.circle(screen, VERT_VIF, points[dernier_coup_ia], 32, 3)
 
     if alligne:
         cible = joueur_oppose(joueur_qui_alligne)
@@ -318,6 +373,9 @@ def dessiner_reperes(screen):
             if marelle.check_possible(pion_selected_val, i, joueur):
                 pygame.draw.circle(screen, BOIS_FONCE, points[i], 13 + pulsation)
                 pygame.draw.circle(screen, VERT_VIF, points[i], 9 + pulsation)
+
+    if est_tour_ia():
+        return
 
     # Survol de la souris
     x, y = pygame.mouse.get_pos()
@@ -349,6 +407,7 @@ def enregistrer(file_name):
     os.makedirs(DOSSIER_SAUVEGARDES, exist_ok=True)
     with open(chemin_sauvegarde(file_name), "w", encoding="utf-8") as file:
         json.dump({
+            "mode": mode,
             "tour": marelle.tour,
             "pions": marelle.pions,
             # Si on enregistre en plein moulin, on le conserve
@@ -359,7 +418,7 @@ def enregistrer(file_name):
 
 def charger(file_name):
     global pion_selected, pion_selected_val, last_move, joueur_qui_alligne
-    global alligne, win, winner
+    global alligne, win, winner, mode, dernier_coup_ia, debut_attente_ia
 
     with open(chemin_sauvegarde(file_name), "r", encoding="utf-8") as file:
         data = json.load(file)
@@ -367,6 +426,9 @@ def charger(file_name):
     if len(data["pions"]) != len(marelle.pions):
         raise ValueError("Sauvegarde incompatible")
 
+    # Anciennes sauvegardes sans mode : on garde le mode en cours
+    mode = data.get("mode", mode)
+    dernier_coup_ia = debut_attente_ia = None
     marelle.tour = data["tour"]
     marelle.pions = data["pions"]
     alligne = data.get("alligne", False)
@@ -381,8 +443,9 @@ def charger(file_name):
 
 def recommencer():
     global pion_selected, pion_selected_val, last_move, joueur_qui_alligne, marelle
-    global alligne, win, winner
+    global alligne, win, winner, dernier_coup_ia, debut_attente_ia
 
+    dernier_coup_ia = debut_attente_ia = None
     marelle = Marelle()
     alligne = False
     joueur_qui_alligne = None
@@ -508,6 +571,36 @@ def dessiner_boutons_principaux(screen):
     dessiner_bouton(screen, BTN_ENREGISTRER, "Enregistrer")
     dessiner_bouton(screen, BTN_CHARGER, "Charger")
     dessiner_bouton(screen, BTN_RECOMMENCER, "Recommencer")
+    dessiner_bouton(screen, BTN_MENU, "Menu")
+
+
+def retour_menu():
+    global mode
+    recommencer()
+    mode = None
+
+
+def choisir_mode(nouveau_mode):
+    global mode
+    recommencer()
+    mode = nouveau_mode
+
+
+def dessiner_menu(screen):
+    """Écran de choix de l'adversaire."""
+    screen.blit(fond, (0, 0))
+    screen.blit(decor_panneau, (PANNEAU_X, 0))
+    voile = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    voile.fill((5, 15, 8, 170))
+    screen.blit(voile, (0, 0))
+    screen.blit(planche_menu, (370, 130))
+    afficher_texte_style(screen, "MARELLE DE LA JUNGLE", 700, 200, taille=62,
+                         couleur=OR, gras=True, centre=True, largeur_max=620)
+    afficher_texte_style(screen, "Choisissez votre adversaire", 700, 265, taille=40,
+                         centre=True)
+    dessiner_bouton(screen, BTN_IA, "Contre l'IA", 50)
+    dessiner_bouton(screen, BTN_2J, "Contre un joueur", 50)
+    dessiner_bouton(screen, BTN_MENU_CHARGER, "Charger une partie", 38)
 
 
 def dessiner_notification(screen):
@@ -632,6 +725,18 @@ for r in (330, 220, 110):  # carré extérieur, milieu, intérieur
 BTN_ENREGISTRER = pygame.Rect(12, 6, 130, 26)
 BTN_CHARGER = pygame.Rect(150, 6, 110, 26)
 BTN_RECOMMENCER = pygame.Rect(268, 6, 140, 26)
+BTN_MENU = pygame.Rect(416, 6, 90, 26)
+
+# Menu de choix et fin de partie (même convention de mode que jeu_console.py)
+MODE_IA, MODE_2_JOUEURS = 0, 1
+JOUEUR_IA = 2          # l'humain commence, l'IA joue les noirs
+DELAI_IA = 800         # millisecondes avant chaque action de l'IA
+BTN_IA = pygame.Rect(450, 310, 500, 100)
+BTN_2J = pygame.Rect(450, 435, 500, 100)
+BTN_MENU_CHARGER = pygame.Rect(550, 565, 300, 60)
+BTN_NOUVELLE = pygame.Rect(CENTRE_X - 130, 342, 260, 44)
+planche_menu = pygame.Surface((670, 560), pygame.SRCALPHA)
+dessiner_planche(planche_menu, pygame.Rect(0, 0, 660, 550), random.Random(11))
 
 # Fenêtre de dialogue (centrée sur le plateau) et ses boutons
 DIALOGUE = pygame.Rect(0, 0, 520, 460)
@@ -658,12 +763,15 @@ joueur_qui_alligne = None
 alligne = False
 win = False
 winner = None
+mode = None            # None = menu de choix
+dernier_coup_ia = None
+debut_attente_ia = None
 
 
 def main():
     # Nécessaire : ces variables sont modifiées à l'intérieur de la fonction
     global pion_selected, pion_selected_val, last_move, joueur_qui_alligne
-    global alligne, win, winner
+    global alligne, win, winner, debut_attente_ia
 
     running = True
     while running:
@@ -679,6 +787,19 @@ def main():
                 continue
 
             if event.type == pygame.MOUSEBUTTONDOWN:
+                if mode is None:                       # menu
+                    if event.button == 1:
+                        if BTN_IA.collidepoint(event.pos):
+                            choisir_mode(MODE_IA)
+                        elif BTN_2J.collidepoint(event.pos):
+                            choisir_mode(MODE_2_JOUEURS)
+                        elif BTN_MENU_CHARGER.collidepoint(event.pos):
+                            ouvrir_dialogue("load")
+                    continue
+                if event.button == 1 and (BTN_MENU.collidepoint(event.pos)
+                                          or (win and BTN_NOUVELLE.collidepoint(event.pos))):
+                    retour_menu()
+                    continue
                 if event.button == 1 and BTN_ENREGISTRER.collidepoint(event.pos):
                     ouvrir_dialogue("save")
                     continue
@@ -688,6 +809,9 @@ def main():
                 if event.button == 1 and BTN_RECOMMENCER.collidepoint(event.pos):
                     recommencer()
                     notifier("Nouvelle partie")
+                    continue
+
+                if est_tour_ia():      # clics sur le plateau ignorés
                     continue
 
                 x, y = event.pos
@@ -722,25 +846,39 @@ def main():
 
         # Victoire : seulement après la phase de pose et hors retrait en cours
         # (sinon, au début, les joueurs ont moins de 3 pions et la partie serait "gagnée")
-        if marelle.tour >= 18 and not alligne and not win:
+        if mode is not None and marelle.tour >= 18 and not alligne and not win:
             win, winner = marelle.check_win()
 
-        # Plateau
-        screen.blit(fond, (0, 0))
-        for i in marelle.nombre_liste_pions(1)[1]:
-            dessiner_pion(screen, pion_j1, i)
-        for i in marelle.nombre_liste_pions(2)[1]:
-            dessiner_pion(screen, pion_j2, i)
-        if dialogue is None:
-            dessiner_reperes(screen)
-        dessiner_boutons_principaux(screen)
+        # Tour de l'IA après un petit délai (en pause si une fenêtre est ouverte)
+        if dialogue is None and est_tour_ia():
+            maintenant = pygame.time.get_ticks()
+            if debut_attente_ia is None:
+                debut_attente_ia = maintenant
+            elif maintenant - debut_attente_ia >= DELAI_IA:
+                tour_ia()
+                debut_attente_ia = None
+        else:
+            debut_attente_ia = None
 
-        # Panneau latéral
-        screen.blit(decor_panneau, (PANNEAU_X, 0))
-        dessiner_lucioles(screen)
-        dessiner_message(screen)
-        dessiner_carte_joueur(screen, 1, 436)
-        dessiner_carte_joueur(screen, 2, 610)
+        if mode is None:
+            dessiner_menu(screen)
+        else:
+            # Plateau
+            screen.blit(fond, (0, 0))
+            for i in marelle.nombre_liste_pions(1)[1]:
+                dessiner_pion(screen, pion_j1, i)
+            for i in marelle.nombre_liste_pions(2)[1]:
+                dessiner_pion(screen, pion_j2, i)
+            if dialogue is None:
+                dessiner_reperes(screen)
+            dessiner_boutons_principaux(screen)
+
+            # Panneau latéral
+            screen.blit(decor_panneau, (PANNEAU_X, 0))
+            dessiner_lucioles(screen)
+            dessiner_message(screen)
+            dessiner_carte_joueur(screen, 1, 436)
+            dessiner_carte_joueur(screen, 2, 610)
 
         dessiner_notification(screen)
         dessiner_dialogue(screen)
