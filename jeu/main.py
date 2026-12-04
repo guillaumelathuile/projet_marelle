@@ -14,7 +14,7 @@ from structure_marelle import Marelle
 # Audio
 # ---------------------------------------------------------------------------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-FICHIER_MUSIQUE = os.path.join(BASE_DIR, "sons", "musique.ogg")
+FICHIER_MUSIQUE = os.path.join(BASE_DIR, "sons", "last-christmas-official-video.ogg")
 musique_initialisee = False
 
 
