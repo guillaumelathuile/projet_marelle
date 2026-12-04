@@ -1,13 +1,39 @@
-# Version web (pygbag). La version de test pygame est dans jeu_interface.py.
-import asyncio
+# Version bureau (pygame classique), à lancer depuis VS Code.
 import math
 import os
 import random
 import json
-import platform
 import sys
 import pygame
-from structure_marelle import Marelle
+
+# Les fichiers du jeu sont cherchés à côté de ce script, quel que soit
+# le dossier ouvert dans VS Code.
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, BASE_DIR)
+
+from structure_marelle import Marelle  # noqa: E402
+
+
+def chemin_ressource(nom):
+    return os.path.join(BASE_DIR, nom)
+
+
+# ---------------------------------------------------------------------------
+# Audio
+# ---------------------------------------------------------------------------
+FICHIER_MUSIQUE = os.path.join(BASE_DIR, "sons", "last-christmas-official-video.ogg")
+
+
+def demarrer_musique():
+    """Lance la musique en boucle (le jeu continue sans elle en cas de problème)."""
+    try:
+        if not pygame.mixer.get_init():
+            pygame.mixer.init()
+        pygame.mixer.music.load(FICHIER_MUSIQUE)
+        pygame.mixer.music.set_volume(0.25)  # Volume de 0.0 à 1.0
+        pygame.mixer.music.play(-1)          # -1 = boucle infinie
+    except (pygame.error, OSError) as erreur:
+        print(f"Impossible de démarrer la musique : {erreur}")
 
 
 # ---------------------------------------------------------------------------
@@ -162,7 +188,7 @@ def tour_ia():
 # ---------------------------------------------------------------------------
 # Textes
 # ---------------------------------------------------------------------------
-# SysFont ne marche pas sur le web : police par défaut de pygame, créée une seule fois par taille (et non à chaque appel).
+# Police par défaut de pygame, créée une seule fois par taille.
 _polices = {}
 
 def get_police(taille, gras):
@@ -413,19 +439,22 @@ def dessiner_particules(screen):
 # ---------------------------------------------------------------------------
 _images = {}
 
-def charger_image(chemin, alpha=False):
-    cle = (chemin, alpha)
+def charger_image(nom, alpha=False):
+    cle = (nom, alpha)
     if cle not in _images:
+        chemin = chemin_ressource(nom)
+        if not os.path.isfile(chemin):
+            sys.exit(f"Image introuvable : {chemin}")
         img = pygame.image.load(chemin)
         _images[cle] = img.convert_alpha() if alpha else img.convert()
     return _images[cle]
 
 
-def charger_fond(chemin):
-    """Plateau en 800x800 (redimensionné si l'image est plus grande)."""
-    img = charger_image(chemin)
+def charger_fond(nom):
+    """Plateau en 800x800 (redimensionné si l'image a une autre taille)."""
+    img = charger_image(nom)
     if img.get_size() != (800, 800):
-        cle = (chemin, "800")
+        cle = (nom, "800")
         if cle not in _images:
             _images[cle] = pygame.transform.smoothscale(img, (800, 800))
         img = _images[cle]
@@ -597,13 +626,9 @@ def dessiner_reperes(screen):
 
 
 # ---------------------------------------------------------------------------
-# Sauvegarde / chargement
+# Sauvegarde / chargement (fichiers JSON dans le dossier "sauvegardes")
 # ---------------------------------------------------------------------------
-# Sur le web, les fichiers disparaissent au rechargement de la page : les parties
-# sont gardées dans le localStorage du navigateur du joueur.
-SUR_LE_WEB = sys.platform == "emscripten"
-CLE_STOCKAGE = "marelle_sauvegardes"
-DOSSIER_SAUVEGARDES = "sauvegardes"   # utilisé seulement hors navigateur
+DOSSIER_SAUVEGARDES = chemin_ressource("sauvegardes")
 NB_LIGNES_VISIBLES = 7
 
 
@@ -611,34 +636,13 @@ def chemin_sauvegarde(nom):
     return os.path.join(DOSSIER_SAUVEGARDES, f"{nom}.json")
 
 
-def lire_stockage_web():
-    """Dictionnaire {nom: données}, de la plus ancienne à la plus récente."""
-    try:
-        brut = platform.window.localStorage.getItem(CLE_STOCKAGE)
-        data = json.loads(str(brut)) if brut else {}
-    except Exception as erreur:        # stockage bloqué ou contenu abîmé
-        raise OSError("Stockage du navigateur indisponible") from erreur
-    return data if isinstance(data, dict) else {}
-
-
 def ecrire_sauvegarde(nom, data):
-    if SUR_LE_WEB:
-        toutes = lire_stockage_web()
-        toutes.pop(nom, None)          # replacée en dernier = la plus récente
-        toutes[nom] = data
-        try:
-            platform.window.localStorage.setItem(CLE_STOCKAGE, json.dumps(toutes))
-        except Exception as erreur:
-            raise OSError("Enregistrement refusé par le navigateur") from erreur
-    else:
-        os.makedirs(DOSSIER_SAUVEGARDES, exist_ok=True)
-        with open(chemin_sauvegarde(nom), "w", encoding="utf-8") as file:
-            json.dump(data, file)
+    os.makedirs(DOSSIER_SAUVEGARDES, exist_ok=True)
+    with open(chemin_sauvegarde(nom), "w", encoding="utf-8") as file:
+        json.dump(data, file)
 
 
 def lire_sauvegarde(nom):
-    if SUR_LE_WEB:
-        return lire_stockage_web()[nom]
     with open(chemin_sauvegarde(nom), "r", encoding="utf-8") as file:
         return json.load(file)
 
@@ -665,8 +669,9 @@ def charger(file_name):
     if len(data["pions"]) != len(marelle.pions):
         raise ValueError("Sauvegarde incompatible")
 
-    # Anciennes sauvegardes sans mode : on garde le mode en cours
-    mode = data.get("mode", mode)
+    # Anciennes sauvegardes sans mode : mode en cours, ou 2 joueurs depuis le menu
+    mode_defaut = mode if mode is not None else MODE_2_JOUEURS
+    mode = data.get("mode", mode_defaut)
     dernier_coup_ia = debut_attente_ia = None
     marelle.tour = data["tour"]
     marelle.pions = data["pions"]
@@ -690,7 +695,7 @@ def recommencer():
     global alligne, win, winner, dernier_coup_ia, debut_attente_ia
 
     dernier_coup_ia = debut_attente_ia = None
-    marelle = Marelle()
+    marelle = nouvelle_marelle()
     alligne = False
     joueur_qui_alligne = None
     pion_selected = False
@@ -700,13 +705,15 @@ def recommencer():
     winner = None
 
 
+def nouvelle_marelle():
+    partie = Marelle()
+    if not hasattr(partie, "tour"):   # au cas où structure_marelle.py n'a pas cet attribut
+        partie.tour = 0
+    return partie
+
+
 def lister_sauvegardes():
     """Noms des parties enregistrées, les plus récentes d'abord."""
-    if SUR_LE_WEB:
-        try:
-            return list(lire_stockage_web())[::-1]
-        except OSError:
-            return []
     if not os.path.isdir(DOSSIER_SAUVEGARDES):
         return []
     noms = [f[:-5] for f in os.listdir(DOSSIER_SAUVEGARDES) if f.endswith(".json")]
@@ -723,12 +730,12 @@ def notifier(texte):
     info_fin = pygame.time.get_ticks() + 2500
 
 
-def ouvrir_dialogue(mode):
+def ouvrir_dialogue(type_dialogue):
     global dialogue, saisie, scroll_liste, erreur_dialogue, liste_sauvegardes
-    dialogue = mode
+    dialogue = type_dialogue
     erreur_dialogue = ""
     scroll_liste = 0
-    if mode == "save":
+    if type_dialogue == "save":
         saisie = "partie"
         pygame.key.start_text_input()
     else:
@@ -760,7 +767,7 @@ def valider_chargement(nom):
     global erreur_dialogue
     try:
         charger(nom)
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, TypeError):
         erreur_dialogue = "Sauvegarde illisible."
         return
     fermer_dialogue()
@@ -1003,17 +1010,12 @@ def dessiner_ecran_plateau(screen):
 
 
 # ---------------------------------------------------------------------------
-# Initialisation
+# Constantes
 # ---------------------------------------------------------------------------
-pygame.init()
 WIDTH, HEIGHT = 1400, 800
 PANNEAU_X = 800
 PANNEAU_L = WIDTH - PANNEAU_X
 CENTRE_X = PANNEAU_X + PANNEAU_L // 2
-
-screen = pygame.display.set_mode((WIDTH, HEIGHT))
-pygame.display.set_caption("Marelle")
-clock = pygame.time.Clock()
 
 C = 400
 tolerance = 20
@@ -1053,6 +1055,10 @@ DIALOGUE.center = (C, 400)
 BTN_OK = pygame.Rect(DIALOGUE.left + 40, DIALOGUE.bottom - 70, 200, 44)
 BTN_ANNULER = pygame.Rect(DIALOGUE.right - 240, DIALOGUE.bottom - 70, 200, 44)
 
+
+# ---------------------------------------------------------------------------
+# État du jeu
+# ---------------------------------------------------------------------------
 dialogue = None            # None, "save" ou "load"
 saisie = ""
 scroll_liste = 0
@@ -1065,12 +1071,8 @@ info_fin = 0
 fond = pion_j1 = pion_j2 = icones = decor_panneau = cartes = planche_menu = None
 halo_luciole = None
 particules = []
-appliquer_theme("jungle")   # plateau par défaut (modifiable à l'écran de choix)
 
-marelle = Marelle()
-if not hasattr(marelle, "tour"):   # au cas où structure_marelle.py n'a pas cet attribut
-    marelle.tour = 0
-
+marelle = nouvelle_marelle()
 pion_selected = False
 pion_selected_val = None
 last_move = None
@@ -1084,145 +1086,165 @@ debut_attente_ia = None
 ecran_plateau = True   # le choix du plateau s'affiche au lancement
 
 
-async def main():
-    # Nécessaire : ces variables sont modifiées à l'intérieur de la fonction
-    global pion_selected, pion_selected_val, last_move, joueur_qui_alligne
-    global alligne, win, winner, debut_attente_ia
+# ---------------------------------------------------------------------------
+# Boucle principale
+# ---------------------------------------------------------------------------
+def gerer_clic_jeu(event):
+    """Clic de souris pendant une partie (boutons puis plateau)."""
+    global pion_selected, pion_selected_val, last_move, joueur_qui_alligne, alligne
+
+    if event.button != 1:
+        return
+    if BTN_MENU.collidepoint(event.pos) or (win and BTN_NOUVELLE.collidepoint(event.pos)):
+        retour_menu()
+        return
+    if BTN_ENREGISTRER.collidepoint(event.pos):
+        ouvrir_dialogue("save")
+        return
+    if BTN_CHARGER.collidepoint(event.pos):
+        ouvrir_dialogue("load")
+        return
+    if BTN_RECOMMENCER.collidepoint(event.pos):
+        recommencer()
+        notifier("Nouvelle partie")
+        return
+    if BTN_PLATEAU.collidepoint(event.pos):
+        ouvrir_ecran_plateau()      # la partie en cours est conservée
+        return
+
+    if win or est_tour_ia():        # clics sur le plateau ignorés
+        return
+
+    x, y = event.pos
+    for i, (px, py) in enumerate(points):
+        if abs(px - x) > tolerance or abs(py - y) > tolerance:
+            continue
+
+        temp = None
+        if alligne:
+            if marelle.pions[i] == joueur_oppose(joueur_qui_alligne):
+                marelle.pions[i] = 0
+                alligne = False
+        elif marelle.tour < 18:
+            temp = placer_pion(i)
+        elif pion_selected:
+            temp = placer_pion(i, pion_selected_val)
+            pion_selected = False
+        elif marelle.pions[i] == joueur_du_tour():
+            pion_selected = True
+            pion_selected_val = i
+
+        if temp is not None:
+            last_move = temp
+            if marelle.check_alligne(last_move)[0]:
+                alligne = True
+                joueur_qui_alligne = marelle.check_alligne(last_move)[1]
+        break
+
+
+def gerer_evenement(event):
+    # L'écran de choix du plateau capte tous les événements
+    if ecran_plateau:
+        gerer_evenement_plateau(event)
+    # Une fenêtre de dialogue ouverte capte tous les événements
+    elif dialogue is not None:
+        gerer_evenement_dialogue(event)
+    elif event.type == pygame.MOUSEBUTTONDOWN:
+        if mode is not None:
+            gerer_clic_jeu(event)
+        elif event.button == 1:                       # menu
+            if BTN_IA.collidepoint(event.pos):
+                choisir_mode(MODE_IA)
+            elif BTN_2J.collidepoint(event.pos):
+                choisir_mode(MODE_2_JOUEURS)
+            elif BTN_MENU_CHARGER.collidepoint(event.pos):
+                ouvrir_dialogue("load")
+            elif BTN_MENU_PLATEAU.collidepoint(event.pos):
+                ouvrir_ecran_plateau()
+
+
+def mettre_a_jour():
+    """Vérifie la victoire et fait jouer l'IA."""
+    global win, winner, debut_attente_ia
+
+    # Victoire : seulement après la phase de pose et hors retrait en cours
+    # (sinon, au début, les joueurs ont moins de 3 pions et la partie serait "gagnée")
+    if mode is not None and marelle.tour >= 18 and not alligne and not win:
+        win, winner = marelle.check_win()
+
+    # Tour de l'IA après un petit délai (en pause si une fenêtre est ouverte)
+    if dialogue is None and est_tour_ia():
+        maintenant = pygame.time.get_ticks()
+        if debut_attente_ia is None:
+            debut_attente_ia = maintenant
+        elif maintenant - debut_attente_ia >= DELAI_IA:
+            tour_ia()
+            debut_attente_ia = None
+    else:
+        debut_attente_ia = None
+
+
+def dessiner(screen):
+    if ecran_plateau:
+        dessiner_ecran_plateau(screen)
+        return
+
+    if mode is None:
+        dessiner_menu(screen)
+    else:
+        # Plateau
+        screen.blit(fond, (0, 0))
+        for i in marelle.nombre_liste_pions(1)[1]:
+            dessiner_pion(screen, pion_j1, i)
+        for i in marelle.nombre_liste_pions(2)[1]:
+            dessiner_pion(screen, pion_j2, i)
+        if dialogue is None:
+            dessiner_reperes(screen)
+        dessiner_boutons_principaux(screen)
+
+        # Panneau latéral
+        screen.blit(decor_panneau, (PANNEAU_X, 0))
+        dessiner_particules(screen)
+        dessiner_message(screen)
+        dessiner_carte_joueur(screen, 1, 436)
+        dessiner_carte_joueur(screen, 2, 610)
+
+    dessiner_notification(screen)
+    dessiner_dialogue(screen)
+
+
+def main():
+    global debut_attente_ia
+
+    pygame.init()
+    # SCALED + RESIZABLE : la fenêtre peut être redimensionnée (petits écrans),
+    # les coordonnées de la souris restent correctes.
+    screen = pygame.display.set_mode((WIDTH, HEIGHT), pygame.SCALED | pygame.RESIZABLE)
+    pygame.key.stop_text_input()
+    clock = pygame.time.Clock()
+
+    appliquer_theme("jungle")   # plateau par défaut (modifiable à l'écran de choix)
+    demarrer_musique()
 
     running = True
     while running:
-
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
-                continue
+            else:
+                gerer_evenement(event)
 
-            # L'écran de choix du plateau capte tous les événements
-            if ecran_plateau:
-                gerer_evenement_plateau(event)
-                continue
-
-            # Une fenêtre de dialogue ouverte capte tous les événements
-            if dialogue is not None:
-                gerer_evenement_dialogue(event)
-                continue
-
-            if event.type == pygame.MOUSEBUTTONDOWN:
-                if mode is None:                       # menu
-                    if event.button == 1:
-                        if BTN_IA.collidepoint(event.pos):
-                            choisir_mode(MODE_IA)
-                        elif BTN_2J.collidepoint(event.pos):
-                            choisir_mode(MODE_2_JOUEURS)
-                        elif BTN_MENU_CHARGER.collidepoint(event.pos):
-                            ouvrir_dialogue("load")
-                        elif BTN_MENU_PLATEAU.collidepoint(event.pos):
-                            ouvrir_ecran_plateau()
-                    continue
-                if event.button == 1 and (BTN_MENU.collidepoint(event.pos)
-                                          or (win and BTN_NOUVELLE.collidepoint(event.pos))):
-                    retour_menu()
-                    continue
-                if event.button == 1 and BTN_ENREGISTRER.collidepoint(event.pos):
-                    ouvrir_dialogue("save")
-                    continue
-                if event.button == 1 and BTN_CHARGER.collidepoint(event.pos):
-                    ouvrir_dialogue("load")
-                    continue
-                if event.button == 1 and BTN_RECOMMENCER.collidepoint(event.pos):
-                    recommencer()
-                    notifier("Nouvelle partie")
-                    continue
-                if event.button == 1 and BTN_PLATEAU.collidepoint(event.pos):
-                    ouvrir_ecran_plateau()      # la partie en cours est conservée
-                    continue
-
-                if est_tour_ia():      # clics sur le plateau ignorés
-                    continue
-
-                x, y = event.pos
-
-                for i, (px, py) in enumerate(points):
-                    if px - tolerance <= x <= px + tolerance and py - tolerance <= y <= py + tolerance and not win:
-                        temp = None
-                        if alligne:
-                            if marelle.pions[i] == joueur_oppose(joueur_qui_alligne):
-                                marelle.pions[i] = 0
-                                alligne = False
-
-                        elif marelle.tour < 18:
-                            temp = placer_pion(i)
-                            if temp is not None:
-                                last_move = temp
-                        else:
-                            if pion_selected:
-                                temp = placer_pion(i, pion_selected_val)
-                                if temp is not None:
-                                    last_move = temp
-                                pion_selected = False
-                            else:
-                                if marelle.pions[i] == joueur_du_tour():
-                                    pion_selected = True
-                                    pion_selected_val = i
-
-                        if temp is not None:
-                            if marelle.check_alligne(last_move)[0]:
-                                alligne = True
-                                joueur_qui_alligne = marelle.check_alligne(last_move)[1]
-
-        # Écran de choix du plateau : on n'affiche que lui (l'IA est en pause)
         if ecran_plateau:
-            debut_attente_ia = None
-            dessiner_ecran_plateau(screen)
-            pygame.display.flip()
-            clock.tick(30)
-            await asyncio.sleep(0)  # obligatoire pour pygbag
-            continue
-
-        # Victoire : seulement après la phase de pose et hors retrait en cours
-        # (sinon, au début, les joueurs ont moins de 3 pions et la partie serait "gagnée")
-        if mode is not None and marelle.tour >= 18 and not alligne and not win:
-            win, winner = marelle.check_win()
-
-        # Tour de l'IA après un petit délai (en pause si une fenêtre est ouverte)
-        if dialogue is None and est_tour_ia():
-            maintenant = pygame.time.get_ticks()
-            if debut_attente_ia is None:
-                debut_attente_ia = maintenant
-            elif maintenant - debut_attente_ia >= DELAI_IA:
-                tour_ia()
-                debut_attente_ia = None
+            debut_attente_ia = None     # l'IA est en pause
         else:
-            debut_attente_ia = None
+            mettre_a_jour()
 
-        if mode is None:
-            dessiner_menu(screen)
-        else:
-            # Plateau
-            screen.blit(fond, (0, 0))
-            for i in marelle.nombre_liste_pions(1)[1]:
-                dessiner_pion(screen, pion_j1, i)
-            for i in marelle.nombre_liste_pions(2)[1]:
-                dessiner_pion(screen, pion_j2, i)
-            if dialogue is None:
-                dessiner_reperes(screen)
-            dessiner_boutons_principaux(screen)
-
-            # Panneau latéral
-            screen.blit(decor_panneau, (PANNEAU_X, 0))
-            dessiner_particules(screen)
-            dessiner_message(screen)
-            dessiner_carte_joueur(screen, 1, 436)
-            dessiner_carte_joueur(screen, 2, 610)
-
-        dessiner_notification(screen)
-        dessiner_dialogue(screen)
-
+        dessiner(screen)
         pygame.display.flip()
-        clock.tick(30)
-        await asyncio.sleep(0)  # obligatoire pour pygbag
+        clock.tick(30 if ecran_plateau else 48)
 
     pygame.quit()
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    main()
