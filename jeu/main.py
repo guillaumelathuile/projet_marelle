@@ -1254,7 +1254,7 @@ async def main():
         dessiner_dialogue(screen)
 
         pygame.display.flip()
-        clock.tick(30)
+        clock.tick(48)
         await asyncio.sleep(0)  # obligatoire pour pygbag
 
     if pygame.mixer.get_init():
