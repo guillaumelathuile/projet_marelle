@@ -390,6 +390,8 @@ win = False
 winner = None
 
 
+
+
 async def main():
     # Nécessaire : ces variables sont modifiées à l'intérieur de la fonction
     global pion_selected, pion_selected_val, last_move, joueur_qui_alligne

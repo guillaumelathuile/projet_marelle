@@ -1,4 +1,5 @@
 from structure_marelle import Marelle
+import random
 
 
 def afficher_plateau(marelle):
@@ -39,15 +40,22 @@ def adversaire_de(joueur):
     return 2 if joueur == 1 else 1
 
 
-def init_game():
+def init_game(mode):
     afficher_plateau(marelle)
     while marelle.tour < 18:
         joueur = joueur_du_tour()
         print(f"Joueur {joueur} :")
-        placer_pion(joueur)
+        if mode == 0 and joueur == 2:      # tour de l'IA
+            case = placer_pion_ia(joueur)
+            if marelle.check_alligne(case)[0]:
+                retirer_pion_ia(adversaire_de(joueur))
+        else:
+            placer_pion(joueur)
         afficher_plateau(marelle)
         marelle.tour += 1
 
+
+# MODE HUMAIN
 
 def placer_pion(joueur):
     case = saisir_case("Où voulez-vous placer votre pion (0 à 23) : ")
@@ -81,27 +89,61 @@ def retirer_pion(adversaire):
         case = saisir_case("Ce n'est pas un pion adverse, choisissez-en un autre (0 à 23) : ")
     marelle.pions[case] = 0
 
+# MODE IA
 
-def jouer():
-    init_game()
-    marelle.tour = 0
+def placer_pion_ia(joueur):
+    cases_libres = [c for c in range(24) if marelle.check_possible_init(c)]
+    case = random.choice(cases_libres)
+    marelle.pions[case] = joueur
+    print(f"L'IA place un pion en {case}.")
+    return case
+
+
+def jouer_ia(joueur):
+    coups = [(dep, arr)
+             for dep in marelle.nombre_liste_pions(joueur)[1]
+             for arr in range(24)
+             if marelle.check_possible(dep, arr, joueur)]
+    if not coups:
+        return None
+    case_depart, case_arrivee = random.choice(coups)
+    marelle.pions[case_depart] = 0
+    marelle.pions[case_arrivee] = joueur
+    print(f"L'IA déplace un pion de {case_depart} vers {case_arrivee}.")
+    return case_arrivee
+
+def retirer_pion_ia(adversaire):
+    case = random.choice(marelle.nombre_liste_pions(adversaire)[1])
+    marelle.pions[case] = 0
+    print(f"L'IA retire votre pion en {case}.")
+
+
+def jouer(mode):
+    init_game(mode)
     while not marelle.check_win()[0]:
         joueur = joueur_du_tour()
+        ia = mode == 0 and joueur == 2
         print(f"Joueur {joueur} :")
-        case = jouer_coup(joueur)
+        if ia:
+            case = jouer_ia(joueur)
+        else:
+            case = jouer_coup(joueur)
         afficher_plateau(marelle)
         if marelle.check_alligne(case)[0]:
-            retirer_pion(adversaire_de(joueur))
+            if ia:
+                retirer_pion_ia(adversaire_de(joueur))
+            else:
+                retirer_pion(adversaire_de(joueur))
             afficher_plateau(marelle)
         marelle.tour += 1
     gagnant = marelle.check_win()[1]
     print(f"Le joueur {gagnant} a gagné !")
+
+
+rep = 1
+while rep == 1:
+    marelle = Marelle()      # plateau neuf à chaque partie
+    mode = int(input("Mode de jeu (0 : contre l'IA / 1 : 2 joueurs) : "))
+    jouer(mode)
     rep = int(input("Voulez-vous rejouer ? (1 : Oui / 2 : Non) : "))
-    if rep == 1:
-        jouer()
-    else:
-        print("Merci d'avoir joué ! ")
-
-
-marelle = Marelle()
-jouer()
+print("Merci d'avoir joué ! ")
