@@ -2,7 +2,7 @@
 import math
 import os
 import random
-
+import json
 import pygame
 from structure_marelle import Marelle
 
@@ -335,6 +335,255 @@ def dessiner_lucioles(screen):
 
 
 # ---------------------------------------------------------------------------
+# Sauvegarde / chargement
+# ---------------------------------------------------------------------------
+DOSSIER_SAUVEGARDES = "sauvegardes"   # créé à côté du script
+NB_LIGNES_VISIBLES = 7
+
+
+def chemin_sauvegarde(nom):
+    return os.path.join(DOSSIER_SAUVEGARDES, f"{nom}.json")
+
+
+def enregistrer(file_name):
+    os.makedirs(DOSSIER_SAUVEGARDES, exist_ok=True)
+    with open(chemin_sauvegarde(file_name), "w", encoding="utf-8") as file:
+        json.dump({
+            "tour": marelle.tour,
+            "pions": marelle.pions,
+            # Si on enregistre en plein moulin, on le conserve
+            "alligne": alligne,
+            "joueur_qui_alligne": joueur_qui_alligne,
+        }, file)
+
+
+def charger(file_name):
+    global pion_selected, pion_selected_val, last_move, joueur_qui_alligne
+    global alligne, win, winner
+
+    with open(chemin_sauvegarde(file_name), "r", encoding="utf-8") as file:
+        data = json.load(file)
+
+    if len(data["pions"]) != len(marelle.pions):
+        raise ValueError("Sauvegarde incompatible")
+
+    marelle.tour = data["tour"]
+    marelle.pions = data["pions"]
+    alligne = data.get("alligne", False)
+    joueur_qui_alligne = data.get("joueur_qui_alligne")
+
+    # Remise à zéro de l'état temporaire de la partie en cours
+    pion_selected = False
+    pion_selected_val = None
+    last_move = None
+    win = False
+    winner = None
+
+def recommencer():
+    global pion_selected, pion_selected_val, last_move, joueur_qui_alligne, marelle
+    global alligne, win, winner
+
+    marelle = Marelle()
+    alligne = False
+    joueur_qui_alligne = None
+    pion_selected = False
+    pion_selected_val = None
+    last_move = None
+    win = False
+    winner = None
+
+
+def lister_sauvegardes():
+    """Noms des parties enregistrées (sans .json), les plus récentes d'abord."""
+    if not os.path.isdir(DOSSIER_SAUVEGARDES):
+        return []
+    noms = [f[:-5] for f in os.listdir(DOSSIER_SAUVEGARDES) if f.endswith(".json")]
+    noms.sort(key=lambda n: os.path.getmtime(chemin_sauvegarde(n)), reverse=True)
+    return noms
+
+
+# ---------------------------------------------------------------------------
+# Interface : boutons et fenêtres de dialogue
+# ---------------------------------------------------------------------------
+def notifier(texte):
+    global info_texte, info_fin
+    info_texte = texte
+    info_fin = pygame.time.get_ticks() + 2500
+
+
+def ouvrir_dialogue(mode):
+    global dialogue, saisie, scroll_liste, erreur_dialogue, liste_sauvegardes
+    dialogue = mode
+    erreur_dialogue = ""
+    scroll_liste = 0
+    if mode == "save":
+        saisie = "partie"
+        pygame.key.start_text_input()
+    else:
+        liste_sauvegardes = lister_sauvegardes()
+
+
+def fermer_dialogue():
+    global dialogue
+    dialogue = None
+    pygame.key.stop_text_input()
+
+
+def valider_enregistrement():
+    global erreur_dialogue
+    nom = saisie.strip()
+    if not nom:
+        erreur_dialogue = "Entrez un nom pour la sauvegarde."
+        return
+    try:
+        enregistrer(nom)
+    except OSError:
+        erreur_dialogue = "Impossible d'enregistrer le fichier."
+        return
+    fermer_dialogue()
+    notifier(f"Partie « {nom} » enregistrée")
+
+
+def valider_chargement(nom):
+    global erreur_dialogue
+    try:
+        charger(nom)
+    except (OSError, ValueError, KeyError):
+        erreur_dialogue = "Sauvegarde illisible."
+        return
+    fermer_dialogue()
+    notifier(f"Partie « {nom} » chargée")
+
+
+def rect_ligne(i):
+    return pygame.Rect(DIALOGUE.left + 40, DIALOGUE.top + 90 + i * 38, 440, 34)
+
+
+def gerer_evenement_dialogue(event):
+    """Gère clavier et souris quand une fenêtre de dialogue est ouverte."""
+    global saisie, scroll_liste
+
+    if event.type == pygame.KEYDOWN:
+        if event.key == pygame.K_ESCAPE:
+            fermer_dialogue()
+        elif dialogue == "save":
+            if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                valider_enregistrement()
+            elif event.key == pygame.K_BACKSPACE:
+                saisie = saisie[:-1]
+
+    elif event.type == pygame.TEXTINPUT and dialogue == "save":
+        # On ne garde que des caractères sûrs pour un nom de fichier
+        texte = "".join(c for c in event.text if c.isalnum() or c in " -_")
+        saisie = (saisie + texte)[:30]
+
+    elif event.type == pygame.MOUSEWHEEL and dialogue == "load":
+        maxi = max(0, len(liste_sauvegardes) - NB_LIGNES_VISIBLES)
+        scroll_liste = max(0, min(maxi, scroll_liste - event.y))
+
+    elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+        if BTN_ANNULER.collidepoint(event.pos):
+            fermer_dialogue()
+        elif dialogue == "save":
+            if BTN_OK.collidepoint(event.pos):
+                valider_enregistrement()
+        else:
+            for i in range(NB_LIGNES_VISIBLES):
+                idx = scroll_liste + i
+                if idx < len(liste_sauvegardes) and rect_ligne(i).collidepoint(event.pos):
+                    valider_chargement(liste_sauvegardes[idx])
+                    break
+
+
+def dessiner_bouton(screen, rect, texte, taille=26):
+    survol = rect.collidepoint(pygame.mouse.get_pos())
+    pygame.draw.rect(screen, (6, 16, 9), rect.move(3, 4), border_radius=10)
+    pygame.draw.rect(screen, BOIS_CLAIR if survol else BOIS, rect, border_radius=10)
+    pygame.draw.rect(screen, BOIS_FONCE, rect, 3, border_radius=10)
+    afficher_texte_style(screen, texte, rect.centerx, rect.centery, taille=taille,
+                         gras=True, centre=True, largeur_max=rect.width)
+
+
+def dessiner_boutons_principaux(screen):
+    dessiner_bouton(screen, BTN_ENREGISTRER, "Enregistrer")
+    dessiner_bouton(screen, BTN_CHARGER, "Charger")
+    dessiner_bouton(screen, BTN_RECOMMENCER, "Recommencer")
+
+
+def dessiner_notification(screen):
+    if not info_texte or pygame.time.get_ticks() > info_fin:
+        return
+    rect = pygame.Rect(0, 0, 440, 44)
+    rect.center = (C, 765)
+    pygame.draw.rect(screen, PARCHEMIN, rect, border_radius=12)
+    pygame.draw.rect(screen, BOIS_CLAIR, rect, 3, border_radius=12)
+    afficher_texte_style(screen, info_texte, rect.centerx, rect.centery, taille=30,
+                         couleur=ENCRE, ombre=None, centre=True, largeur_max=420)
+
+
+def dessiner_dialogue(screen):
+    if dialogue is None:
+        return
+
+    # Voile sombre sur toute la fenêtre
+    voile = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    voile.fill((0, 0, 0, 150))
+    screen.blit(voile, (0, 0))
+
+    rect = DIALOGUE
+    pygame.draw.rect(screen, (6, 16, 9), rect.move(5, 7), border_radius=16)
+    pygame.draw.rect(screen, PARCHEMIN, rect, border_radius=16)
+    pygame.draw.rect(screen, BOIS_CLAIR, rect, 5, border_radius=16)
+
+    badge = pygame.Rect(0, 0, 300, 42)
+    badge.center = (rect.centerx, rect.top)
+    pygame.draw.rect(screen, OR, badge, border_radius=21)
+    pygame.draw.rect(screen, BOIS_FONCE, badge, 3, border_radius=21)
+    afficher_texte_style(screen, "ENREGISTRER" if dialogue == "save" else "CHARGER",
+                         badge.centerx, badge.centery + 1, taille=32,
+                         couleur=BOIS_FONCE, ombre=None, gras=True, centre=True)
+
+    if dialogue == "save":
+        afficher_texte_style(screen, "Nom de la sauvegarde :", rect.left + 40,
+                             rect.top + 100, taille=34, couleur=ENCRE, ombre=None)
+        champ = pygame.Rect(rect.left + 40, rect.top + 150, 440, 56)
+        pygame.draw.rect(screen, CREME, champ, border_radius=10)
+        pygame.draw.rect(screen, BOIS_CLAIR, champ, 3, border_radius=10)
+        curseur = "|" if (pygame.time.get_ticks() // 500) % 2 == 0 else ""
+        afficher_texte_style(screen, saisie + curseur, champ.left + 14, champ.top + 14,
+                             taille=40, couleur=ENCRE, ombre=None, largeur_max=champ.width - 28)
+        afficher_texte_style(screen, "Entrée pour valider · Échap pour annuler",
+                             rect.centerx, rect.top + 250, taille=26, couleur=ENCRE,
+                             ombre=None, centre=True, largeur_max=460)
+        dessiner_bouton(screen, BTN_OK, "Enregistrer")
+    else:
+        if not liste_sauvegardes:
+            afficher_texte_style(screen, "Aucune sauvegarde.", rect.centerx, rect.top + 160,
+                                 taille=36, couleur=ENCRE, ombre=None, centre=True)
+        souris = pygame.mouse.get_pos()
+        for i in range(NB_LIGNES_VISIBLES):
+            idx = scroll_liste + i
+            if idx >= len(liste_sauvegardes):
+                break
+            ligne = rect_ligne(i)
+            survol = ligne.collidepoint(souris)
+            pygame.draw.rect(screen, BOIS_CLAIR if survol else CREME, ligne, border_radius=8)
+            pygame.draw.rect(screen, BOIS_FONCE, ligne, 2, border_radius=8)
+            afficher_texte_style(screen, liste_sauvegardes[idx], ligne.left + 12,
+                                 ligne.top + 7, taille=32, couleur=ENCRE, ombre=None,
+                                 largeur_max=10000)
+        if len(liste_sauvegardes) > NB_LIGNES_VISIBLES:
+            afficher_texte_style(screen, "Molette pour faire défiler", rect.centerx,
+                                 rect.top + 90 + NB_LIGNES_VISIBLES * 38 + 8, taille=24,
+                                 couleur=ENCRE, ombre=None, centre=True)
+
+    if erreur_dialogue:
+        afficher_texte_style(screen, erreur_dialogue, rect.centerx, rect.bottom - 90,
+                             taille=28, couleur=ROUGE, ombre=None, centre=True)
+    dessiner_bouton(screen, BTN_ANNULER, "Annuler")
+
+
+# ---------------------------------------------------------------------------
 # Initialisation
 # ---------------------------------------------------------------------------
 pygame.init()
@@ -379,6 +628,25 @@ for r in (330, 220, 110):  # carré extérieur, milieu, intérieur
     for dx, dy in [(-1,-1),(0,-1),(1,-1),(1,0),(1,1),(0,1),(-1,1),(-1,0)]:
         points.append((C + dx*r, C + dy*r))
 
+# Boutons en haut à gauche du plateau (modifiez ces rectangles pour les déplacer)
+BTN_ENREGISTRER = pygame.Rect(12, 6, 130, 26)
+BTN_CHARGER = pygame.Rect(150, 6, 110, 26)
+BTN_RECOMMENCER = pygame.Rect(268, 6, 140, 26)
+
+# Fenêtre de dialogue (centrée sur le plateau) et ses boutons
+DIALOGUE = pygame.Rect(0, 0, 520, 460)
+DIALOGUE.center = (C, 400)
+BTN_OK = pygame.Rect(DIALOGUE.left + 40, DIALOGUE.bottom - 70, 200, 44)
+BTN_ANNULER = pygame.Rect(DIALOGUE.right - 240, DIALOGUE.bottom - 70, 200, 44)
+
+dialogue = None            # None, "save" ou "load"
+saisie = ""
+scroll_liste = 0
+liste_sauvegardes = []
+erreur_dialogue = ""
+info_texte = ""
+info_fin = 0
+
 marelle = Marelle()
 if not hasattr(marelle, "tour"):   # au cas où structure_marelle.py n'a pas cet attribut
     marelle.tour = 0
@@ -403,7 +671,25 @@ def main():
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 running = False
+                continue
+
+            # Une fenêtre de dialogue ouverte capte tous les événements
+            if dialogue is not None:
+                gerer_evenement_dialogue(event)
+                continue
+
             if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1 and BTN_ENREGISTRER.collidepoint(event.pos):
+                    ouvrir_dialogue("save")
+                    continue
+                if event.button == 1 and BTN_CHARGER.collidepoint(event.pos):
+                    ouvrir_dialogue("load")
+                    continue
+                if event.button == 1 and BTN_RECOMMENCER.collidepoint(event.pos):
+                    recommencer()
+                    notifier("Nouvelle partie")
+                    continue
+
                 x, y = event.pos
 
                 for i, (px, py) in enumerate(points):
@@ -445,7 +731,9 @@ def main():
             dessiner_pion(screen, pion_j1, i)
         for i in marelle.nombre_liste_pions(2)[1]:
             dessiner_pion(screen, pion_j2, i)
-        dessiner_reperes(screen)
+        if dialogue is None:
+            dessiner_reperes(screen)
+        dessiner_boutons_principaux(screen)
 
         # Panneau latéral
         screen.blit(decor_panneau, (PANNEAU_X, 0))
@@ -453,6 +741,9 @@ def main():
         dessiner_message(screen)
         dessiner_carte_joueur(screen, 1, 436)
         dessiner_carte_joueur(screen, 2, 610)
+
+        dessiner_notification(screen)
+        dessiner_dialogue(screen)
 
         pygame.display.flip()
         clock.tick(30)
