@@ -1,6 +1,43 @@
 from structure_marelle import Marelle
 import random
+import json
+import os
 
+DOSSIER = "sauvegardes"
+
+
+def sauvegarder_partie():
+    nom = input("Nom de la sauvegarde : ").strip()
+    nom = "".join(c for c in nom if c.isalnum() or c in " -_")
+    if not nom:
+        print("Nom invalide.")
+        return
+    os.makedirs(DOSSIER, exist_ok=True)
+    with open(os.path.join(DOSSIER, nom + ".json"), "w", encoding="utf-8") as f:
+        json.dump({"tour": marelle.tour, "pions": marelle.pions, "mode": mode}, f)
+    print("Partie enregistrée.")
+
+
+def charger_partie():
+    """Charge une partie dans marelle et renvoie son mode, ou None si échec."""
+    noms = []
+    if os.path.isdir(DOSSIER):
+        noms = sorted(f[:-5] for f in os.listdir(DOSSIER) if f.endswith(".json"))
+    if not noms:
+        print("Aucune sauvegarde.")
+        return None
+    for i, nom in enumerate(noms):
+        print(f"{i} : {nom}")
+    try:
+        choix = int(input("Numéro de la partie à charger : "))
+        with open(os.path.join(DOSSIER, noms[choix] + ".json"), encoding="utf-8") as f:
+            data = json.load(f)
+        marelle.tour = data["tour"]
+        marelle.pions = data["pions"]
+        return data["mode"]
+    except (ValueError, IndexError, OSError, KeyError):
+        print("Chargement impossible.")
+        return None
 
 def afficher_plateau(marelle):
     p = [f"({i:02d})" if marelle.pions[i] == 0 else f" {marelle.pions[i]}  " for i in range(24)]
@@ -21,10 +58,14 @@ def afficher_plateau(marelle):
     print("=" * 45 + "\n")
 
 
-def saisir_case(message):
+def saisir_case(message, sauvegarde=False):
     while True:
+        texte = input(message)
+        if sauvegarde and texte.strip().lower() == "s":
+            sauvegarder_partie()
+            continue
         try:
-            c = int(input(message))
+            c = int(texte)
             if 0 <= c <= 23:
                 return c
         except ValueError:
@@ -58,7 +99,7 @@ def init_game(mode):
 # MODE HUMAIN
 
 def placer_pion(joueur):
-    case = saisir_case("Où voulez-vous placer votre pion (0 à 23) : ")
+    case = saisir_case("Où voulez-vous placer votre pion (0 à 23, s pour sauvegarder) : ", True)
     while not marelle.check_possible_init(case):
         case = saisir_case("Case non disponible, choisissez-en une autre (0 à 23) : ")
     marelle.pions[case] = joueur
@@ -68,7 +109,7 @@ def placer_pion(joueur):
 
 
 def jouer_coup(joueur):
-    case_depart = saisir_case("Quel pion voulez-vous déplacer (0 à 23) : ")
+    case_depart = saisir_case("Quel pion voulez-vous déplacer (0 à 23, s pour sauvegarder) : ", True)
     while marelle.pions[case_depart] != joueur or (
         marelle.nombre_liste_pions(joueur)[0] > 3 and marelle.is_blocked(case_depart)
     ):
@@ -140,10 +181,15 @@ def jouer(mode):
     print(f"Le joueur {gagnant} a gagné !")
 
 
+
 rep = 1
 while rep == 1:
     marelle = Marelle()      # plateau neuf à chaque partie
-    mode = int(input("Mode de jeu (0 : contre l'IA / 1 : 2 joueurs) : "))
+    mode = None
+    if input("Charger une partie ? (o/n) : ").strip().lower() == "o":
+        mode = charger_partie()
+    if mode is None:
+        mode = int(input("Mode de jeu (0 : contre l'IA / 1 : 2 joueurs) : "))
     jouer(mode)
     rep = int(input("Voulez-vous rejouer ? (1 : Oui / 2 : Non) : "))
 print("Merci d'avoir joué ! ")
