@@ -203,7 +203,3 @@ async def main():
 
 
 asyncio.run(main())
-
-
-#https://guillaumelathuile.github.io/projet_marelle/
-
