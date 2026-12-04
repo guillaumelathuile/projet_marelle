@@ -11,6 +11,36 @@ from structure_marelle import Marelle
 
 
 # ---------------------------------------------------------------------------
+# Audio
+# ---------------------------------------------------------------------------
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FICHIER_MUSIQUE = os.path.join(BASE_DIR, "sons", "musique.ogg")
+musique_initialisee = False
+
+
+def demarrer_musique():
+    """Lance la musique une seule fois, après une interaction utilisateur."""
+    global musique_initialisee
+
+    if musique_initialisee:
+        return
+
+    try:
+        # Initialisation différée : utile notamment dans un navigateur (Pygbag).
+        if not pygame.mixer.get_init():
+            pygame.mixer.init()
+
+        pygame.mixer.music.load(FICHIER_MUSIQUE)
+        pygame.mixer.music.set_volume(0.25)  # Volume de 0.0 à 1.0
+        pygame.mixer.music.play(-1)          # -1 = boucle infinie
+        musique_initialisee = True
+
+    except (pygame.error, OSError) as erreur:
+        print(f"Impossible de démarrer la musique : {erreur}")
+
+
+
+# ---------------------------------------------------------------------------
 # Thèmes (plateaux)
 # ---------------------------------------------------------------------------
 # Pour ajouter un plateau : copier un bloc, changer l'image de fond, les textes,
@@ -1093,6 +1123,11 @@ async def main():
     while running:
 
         for event in pygame.event.get():
+            # Les navigateurs autorisent généralement l'audio après une
+            # première interaction (clic ou appui sur une touche).
+            if event.type in (pygame.MOUSEBUTTONDOWN, pygame.KEYDOWN):
+                demarrer_musique()
+
             if event.type == pygame.QUIT:
                 running = False
                 continue
@@ -1222,6 +1257,8 @@ async def main():
         clock.tick(30)
         await asyncio.sleep(0)  # obligatoire pour pygbag
 
+    if pygame.mixer.get_init():
+        pygame.mixer.music.stop()
     pygame.quit()
 
 
