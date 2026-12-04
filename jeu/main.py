@@ -1,8 +1,11 @@
-# Version pygame classique (développement). La version web est dans main.py.
+# Version web (pygbag). La version de test pygame est dans jeu_interface.py.
+import asyncio
 import math
 import os
 import random
 import json
+import platform
+import sys
 import pygame
 from structure_marelle import Marelle
 
@@ -102,7 +105,7 @@ def tour_ia():
 # ---------------------------------------------------------------------------
 # Textes
 # ---------------------------------------------------------------------------
-# Police par défaut de pygame (comme sur le web), créée une seule fois par taille (et non à chaque appel).
+# SysFont ne marche pas sur le web : police par défaut de pygame, créée une seule fois par taille (et non à chaque appel).
 _polices = {}
 
 def get_police(taille, gras):
@@ -395,7 +398,11 @@ def dessiner_lucioles(screen):
 # ---------------------------------------------------------------------------
 # Sauvegarde / chargement
 # ---------------------------------------------------------------------------
-DOSSIER_SAUVEGARDES = "sauvegardes"   # créé à côté du script
+# Sur le web, les fichiers disparaissent au rechargement de la page : les parties
+# sont gardées dans le localStorage du navigateur du joueur.
+SUR_LE_WEB = sys.platform == "emscripten"
+CLE_STOCKAGE = "marelle_sauvegardes"
+DOSSIER_SAUVEGARDES = "sauvegardes"   # utilisé seulement hors navigateur
 NB_LIGNES_VISIBLES = 7
 
 
@@ -403,25 +410,54 @@ def chemin_sauvegarde(nom):
     return os.path.join(DOSSIER_SAUVEGARDES, f"{nom}.json")
 
 
+def lire_stockage_web():
+    """Dictionnaire {nom: données}, de la plus ancienne à la plus récente."""
+    try:
+        brut = platform.window.localStorage.getItem(CLE_STOCKAGE)
+        data = json.loads(str(brut)) if brut else {}
+    except Exception as erreur:        # stockage bloqué ou contenu abîmé
+        raise OSError("Stockage du navigateur indisponible") from erreur
+    return data if isinstance(data, dict) else {}
+
+
+def ecrire_sauvegarde(nom, data):
+    if SUR_LE_WEB:
+        toutes = lire_stockage_web()
+        toutes.pop(nom, None)          # replacée en dernier = la plus récente
+        toutes[nom] = data
+        try:
+            platform.window.localStorage.setItem(CLE_STOCKAGE, json.dumps(toutes))
+        except Exception as erreur:
+            raise OSError("Enregistrement refusé par le navigateur") from erreur
+    else:
+        os.makedirs(DOSSIER_SAUVEGARDES, exist_ok=True)
+        with open(chemin_sauvegarde(nom), "w", encoding="utf-8") as file:
+            json.dump(data, file)
+
+
+def lire_sauvegarde(nom):
+    if SUR_LE_WEB:
+        return lire_stockage_web()[nom]
+    with open(chemin_sauvegarde(nom), "r", encoding="utf-8") as file:
+        return json.load(file)
+
+
 def enregistrer(file_name):
-    os.makedirs(DOSSIER_SAUVEGARDES, exist_ok=True)
-    with open(chemin_sauvegarde(file_name), "w", encoding="utf-8") as file:
-        json.dump({
-            "mode": mode,
-            "tour": marelle.tour,
-            "pions": marelle.pions,
-            # Si on enregistre en plein moulin, on le conserve
-            "alligne": alligne,
-            "joueur_qui_alligne": joueur_qui_alligne,
-        }, file)
+    ecrire_sauvegarde(file_name, {
+        "mode": mode,
+        "tour": marelle.tour,
+        "pions": marelle.pions,
+        # Si on enregistre en plein moulin, on le conserve
+        "alligne": alligne,
+        "joueur_qui_alligne": joueur_qui_alligne,
+    })
 
 
 def charger(file_name):
     global pion_selected, pion_selected_val, last_move, joueur_qui_alligne
     global alligne, win, winner, mode, dernier_coup_ia, debut_attente_ia
 
-    with open(chemin_sauvegarde(file_name), "r", encoding="utf-8") as file:
-        data = json.load(file)
+    data = lire_sauvegarde(file_name)
 
     if len(data["pions"]) != len(marelle.pions):
         raise ValueError("Sauvegarde incompatible")
@@ -457,7 +493,12 @@ def recommencer():
 
 
 def lister_sauvegardes():
-    """Noms des parties enregistrées (sans .json), les plus récentes d'abord."""
+    """Noms des parties enregistrées, les plus récentes d'abord."""
+    if SUR_LE_WEB:
+        try:
+            return list(lire_stockage_web())[::-1]
+        except OSError:
+            return []
     if not os.path.isdir(DOSSIER_SAUVEGARDES):
         return []
     noms = [f[:-5] for f in os.listdir(DOSSIER_SAUVEGARDES) if f.endswith(".json")]
@@ -501,7 +542,7 @@ def valider_enregistrement():
     try:
         enregistrer(nom)
     except OSError:
-        erreur_dialogue = "Impossible d'enregistrer le fichier."
+        erreur_dialogue = "Impossible d'enregistrer la partie."
         return
     fermer_dialogue()
     notifier(f"Partie « {nom} » enregistrée")
@@ -686,9 +727,7 @@ PANNEAU_L = WIDTH - PANNEAU_X
 CENTRE_X = PANNEAU_X + PANNEAU_L // 2
 
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
-# Les images sont dans le même dossier que ce fichier (jeu/), quel que soit
-# le dossier depuis lequel on lance le script
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
+# Chemins relatifs : les images doivent être dans le même dossier que main.py (jeu/)
 fond = pygame.image.load("marelle_jungle.png").convert()
 pion_j1 = pygame.image.load("pion_blanc.png").convert_alpha()
 pion_j2 = pygame.image.load("pion_noir.png").convert_alpha()
@@ -768,7 +807,7 @@ dernier_coup_ia = None
 debut_attente_ia = None
 
 
-def main():
+async def main():
     # Nécessaire : ces variables sont modifiées à l'intérieur de la fonction
     global pion_selected, pion_selected_val, last_move, joueur_qui_alligne
     global alligne, win, winner, debut_attente_ia
@@ -885,9 +924,9 @@ def main():
 
         pygame.display.flip()
         clock.tick(30)
+        await asyncio.sleep(0)  # obligatoire pour pygbag
 
     pygame.quit()
 
 
-if __name__ == "__main__":
-    main()
+asyncio.run(main())
